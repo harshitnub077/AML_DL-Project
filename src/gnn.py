@@ -120,17 +120,31 @@ class AttentiveFPNet(nn.Module):
 
 
 class Hybrid(nn.Module):
-    """Learned graph embedding + engineered fingerprint/descriptor vector."""
+    """Learned graph embedding + engineered fingerprint/descriptor vector.
 
-    def __init__(self, feat_dim, hidden, layers, dropout, **_):
+    The fingerprint branch fits the training set within a few epochs while the
+    graph branch needs tens of epochs, so a naive concatenation early-stops
+    before the graph side has learned anything. Two remedies: (i) heavy input
+    dropout and a narrow projection on the fingerprint branch, and (ii)
+    "modality dropout", which zeroes the whole fingerprint embedding for a
+    random half of the training molecules so the head must also rely on the
+    graph embedding.
+    """
+
+    def __init__(self, feat_dim, hidden, layers, dropout, fp_dim=128, p_modality=0.5, **_):
         super().__init__()
         self.gnn = GINEMPNN(hidden, layers, dropout)
-        self.fp = nn.Sequential(nn.Linear(feat_dim, 512), nn.BatchNorm1d(512), nn.ReLU(),
-                                nn.Dropout(0.4), nn.Linear(512, hidden), nn.ReLU())
-        self.out = head(self.gnn.out_dim + hidden, hidden, dropout)
+        self.fp = nn.Sequential(nn.Dropout(0.5), nn.Linear(feat_dim, 256), nn.BatchNorm1d(256),
+                                nn.ReLU(), nn.Dropout(0.5), nn.Linear(256, fp_dim), nn.ReLU())
+        self.p_modality = p_modality
+        self.out = head(self.gnn.out_dim + fp_dim, hidden, dropout)
 
     def forward(self, b, feats):
-        return self.out(torch.cat([self.gnn.embed(b), self.fp(feats[b.idx])], 1))
+        h_fp = self.fp(feats[b.idx])
+        if self.training:
+            keep = (torch.rand(h_fp.size(0), 1, device=h_fp.device) > self.p_modality).float()
+            h_fp = h_fp * keep / (1 - self.p_modality)
+        return self.out(torch.cat([self.gnn.embed(b), h_fp], 1))
 
 
 MODELS = {"FP-MLP": FPMLP, "GCN": GCN, "GINE-MPNN": GINEMPNN,
@@ -172,7 +186,14 @@ def train_one(name, graphs, feats, y, tr, va, te, seed, hp=HPARAMS, verbose=Fals
     test_loader = DataLoader([graphs[i] for i in te], batch_size=512)
 
     model = MODELS[name](feat_dim=feats.shape[1], **hp).to(DEVICE)
-    opt = torch.optim.AdamW(model.parameters(), lr=hp["lr"], weight_decay=hp["weight_decay"])
+    if name == "Hybrid":  # stronger L2 on the fast-overfitting fingerprint branch
+        fp_params = list(model.fp.parameters())
+        fp_ids = {id(p) for p in fp_params}
+        groups = [{"params": [p for p in model.parameters() if id(p) not in fp_ids]},
+                  {"params": fp_params, "weight_decay": 1e-2}]
+    else:
+        groups = model.parameters()
+    opt = torch.optim.AdamW(groups, lr=hp["lr"], weight_decay=hp["weight_decay"])
     sched = torch.optim.lr_scheduler.ReduceLROnPlateau(opt, mode="max", factor=0.5, patience=10)
 
     best_auc, best_state, best_epoch, history = -1, None, 0, []
