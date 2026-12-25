@@ -10,6 +10,21 @@ The full write-up, with every table and figure, is in
 
 An HTML export is in [`report/Tox21_Toxicity_Report.html`](report/Tox21_Toxicity_Report.html).
 
+## Try the models
+
+[`demo/`](demo/) serves these models interactively: paste a molecule and it screens all
+12 endpoints, explains which atoms drove each score by masking them one at a time, and
+shows the nearest measured compounds and what they actually did in that assay.
+
+Finding 4 below is built into it. Every prediction is labelled in-domain, borderline or
+out-of-domain **before** any score is shown, so the tool says when it should not be
+trusted rather than leaving that to the reader.
+
+```bash
+pip install -r demo/requirements.txt
+streamlit run demo/app.py
+```
+
 ## Key results
 
 Test-set mean over 12 endpoints, mean ± std over 3 split seeds. Missing labels are excluded per endpoint.
