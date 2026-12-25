@@ -1,0 +1,7 @@
+{
+  "unparseable": 8,
+  "duplicates_merged": 137,
+  "compounds": 7686,
+  "unique_scaffolds": 2280,
+  "mean_roc_auc": 0.79503326093734
+}

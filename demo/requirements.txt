@@ -1,0 +1,8 @@
+# Demo only. The full study's dependencies are in the root requirements.txt.
+# scikit-learn is pinned because the saved models are unpickled with it.
+streamlit==1.69.0
+scikit-learn==1.9.1
+rdkit==2026.9.3
+numpy==2.4.6
+pandas==3.1.2
+joblib==1.6.0
